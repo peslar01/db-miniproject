@@ -1,53 +1,163 @@
+import datetime
+
 import streamlit as st
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-def main():
-    st.title('Student Management System')
+AKTIONEN = ["giessen", "düngen", "umtopfen"]
 
-    conn = st.connection("postgresql", type="sql")
 
-    # Show the success message from the previous run (st.rerun() would otherwise discard it)
+def show_flash_message():
+    """Zeigt die Erfolgsmeldung vom vorherigen Durchlauf (st.rerun() würde sie sonst verwerfen)."""
     if "success_message" in st.session_state:
         st.success(st.session_state.pop("success_message"))
 
-    # Display existing students
-    st.header('Current Students')
-    df = conn.query('SELECT * FROM students;', ttl=0)
-    st.write(df)
 
-    # Form to add new student
-    st.header('Add New Student')
-    with st.form("add_student_form"):
-        first_name = st.text_input("First Name")
-        last_name = st.text_input("Last Name")
-        email = st.text_input("Email")
-        student_number = st.text_input("Student Number")
+def section_ueberfaellig(conn):
+    st.header("Welche Pflanzen müssen gegossen werden?")
 
-        submitted = st.form_submit_button("Add Student")
+    raeume = conn.query("SELECT raum_id, name FROM raum ORDER BY name;", ttl=0)
+    raum_optionen = {"Alle Räume": None}
+    raum_optionen.update({row.name: int(row.raum_id) for row in raeume.itertuples()})
 
-        if submitted:
-            if first_name and last_name and email and student_number:
-                try:
-                    with conn.session as s:
-                        s.execute(
-                            text("""
-                                INSERT INTO students (first_name, last_name, email, student_number)
-                                VALUES (:p1, :p2, :p3, :p4)
-                            """),
-                            {"p1": first_name, "p2": last_name, "p3": email, "p4": student_number}
-                        )
-                        s.commit()
-                except IntegrityError:
-                    # e.g. a UNIQUE constraint is violated
-                    st.error(f"Student number {student_number} already exists")
-                except Exception as e:
-                    st.error(f"Error while saving: {e}")
-                else:
-                    st.session_state["success_message"] = f"Successfully added student: {first_name} {last_name}"
-                    st.rerun()
+    col1, col2 = st.columns([2, 1])
+    raum_name = col1.selectbox("Raum", list(raum_optionen.keys()))
+    nur_ueberfaellig = col2.checkbox("Nur überfällige", value=True)
+
+    # Pro Pflanze das letzte Giessdatum (MAX + GROUP BY), verglichen mit dem Giessintervall der Art.
+    query = """
+        SELECT p.spitzname                      AS pflanze,
+               a.name                           AS art,
+               r.name                           AS raum,
+               a.giessintervall_tage            AS intervall_tage,
+               MAX(e.datum)                     AS zuletzt_gegossen,
+               CURRENT_DATE - MAX(e.datum)      AS tage_seit_giessen
+        FROM pflanze p
+        JOIN art  a ON a.art_id  = p.art_id
+        JOIN raum r ON r.raum_id = p.raum_id
+        LEFT JOIN pflegeeintrag e
+               ON e.pflanze_id = p.pflanze_id AND e.aktion = 'giessen'
+        WHERE (CAST(:raum_id AS INTEGER) IS NULL OR r.raum_id = CAST(:raum_id AS INTEGER))
+        GROUP BY p.pflanze_id, p.spitzname, a.name, r.name, a.giessintervall_tage
+        ORDER BY tage_seit_giessen DESC NULLS FIRST;
+    """
+    df = conn.query(query, params={"raum_id": raum_optionen[raum_name]}, ttl=0)
+
+    # "Überfällig" = noch nie gegossen oder Intervall überschritten
+    df["tage_ueberfaellig"] = df["tage_seit_giessen"] - df["intervall_tage"]
+    ueberfaellig = df["tage_seit_giessen"].isna() | (df["tage_ueberfaellig"] > 0)
+
+    st.metric("Überfällige Pflanzen", int(ueberfaellig.sum()), help=f"von {len(df)} Pflanzen im Filter")
+    st.dataframe(df[ueberfaellig] if nur_ueberfaellig else df, hide_index=True, width="stretch")
+
+
+def section_pflegeeintrag(conn):
+    st.header("Pflegeeintrag erfassen")
+
+    pflanzen = conn.query(
+        """
+        SELECT p.pflanze_id, p.spitzname, a.name AS art
+        FROM pflanze p JOIN art a ON a.art_id = p.art_id
+        ORDER BY p.spitzname;
+        """,
+        ttl=0,
+    )
+    if pflanzen.empty:
+        st.info("Es gibt noch keine Pflanzen. Lege zuerst unten eine Pflanze an.")
+        return
+
+    optionen = {int(r.pflanze_id): f"{r.spitzname} ({r.art})" for r in pflanzen.itertuples()}
+
+    with st.form("pflegeeintrag_form", clear_on_submit=True):
+        pflanze_id = st.selectbox("Pflanze", list(optionen.keys()), format_func=optionen.get)
+        aktion = st.selectbox("Aktion", AKTIONEN)
+        datum = st.date_input("Datum", value=datetime.date.today())
+        notiz = st.text_area("Notiz (optional)")
+
+        if st.form_submit_button("Eintrag speichern"):
+            try:
+                with conn.session as s:
+                    s.execute(
+                        text("""
+                            INSERT INTO pflegeeintrag (datum, aktion, notiz, pflanze_id)
+                            VALUES (:datum, :aktion, :notiz, :pflanze_id)
+                        """),
+                        {"datum": datum, "aktion": aktion, "notiz": notiz.strip() or None, "pflanze_id": pflanze_id},
+                    )
+                    s.commit()
+            except Exception as e:
+                st.error(f"Fehler beim Speichern: {e}")
             else:
-                st.error("Please fill in all fields")
+                st.session_state["success_message"] = f"{aktion.capitalize()} für {optionen[pflanze_id]} am {datum:%d.%m.%Y} gespeichert."
+                st.rerun()
+
+    with st.expander("Letzte Pflegeeinträge"):
+        letzte = conn.query(
+            """
+            SELECT e.datum, p.spitzname AS pflanze, e.aktion, e.notiz
+            FROM pflegeeintrag e JOIN pflanze p ON p.pflanze_id = e.pflanze_id
+            ORDER BY e.datum DESC, e.eintrag_id DESC
+            LIMIT 10;
+            """,
+            ttl=0,
+        )
+        st.dataframe(letzte, hide_index=True, width="stretch")
+
+
+def section_neue_pflanze(conn):
+    st.header("Neue Pflanze anlegen")
+
+    arten = conn.query("SELECT art_id, name FROM art ORDER BY name;", ttl=0)
+    raeume = conn.query("SELECT raum_id, name FROM raum ORDER BY name;", ttl=0)
+    if arten.empty or raeume.empty:
+        st.info("Für eine neue Pflanze braucht es mindestens eine Art und einen Raum.")
+        return
+
+    art_optionen = {int(r.art_id): r.name for r in arten.itertuples()}
+    raum_optionen = {int(r.raum_id): r.name for r in raeume.itertuples()}
+
+    with st.form("pflanze_form", clear_on_submit=True):
+        spitzname = st.text_input("Spitzname")
+        art_id = st.selectbox("Art", list(art_optionen.keys()), format_func=art_optionen.get)
+        raum_id = st.selectbox("Raum", list(raum_optionen.keys()), format_func=raum_optionen.get)
+        kaufdatum = st.date_input("Kaufdatum (optional)", value=None, max_value=datetime.date.today())
+
+        if st.form_submit_button("Pflanze anlegen"):
+            spitzname = spitzname.strip()
+            if not spitzname:
+                st.error("Bitte einen Spitznamen eingeben.")
+                return
+            try:
+                with conn.session as s:
+                    s.execute(
+                        text("""
+                            INSERT INTO pflanze (spitzname, kaufdatum, art_id, raum_id)
+                            VALUES (:spitzname, :kaufdatum, :art_id, :raum_id)
+                        """),
+                        {"spitzname": spitzname, "kaufdatum": kaufdatum, "art_id": art_id, "raum_id": raum_id},
+                    )
+                    s.commit()
+            except IntegrityError:
+                # UNIQUE auf spitzname verletzt
+                st.error(f"Eine Pflanze mit dem Spitznamen «{spitzname}» gibt es schon.")
+            except Exception as e:
+                st.error(f"Fehler beim Speichern: {e}")
+            else:
+                st.session_state["success_message"] = f"Pflanze «{spitzname}» angelegt."
+                st.rerun()
+
+
+def main():
+    st.set_page_config(page_title="Zimmerpflanzen-Pflege", page_icon="🪴")
+    st.title("🪴 Zimmerpflanzen-Pflege")
+
+    conn = st.connection("postgresql", type="sql")
+
+    show_flash_message()
+    section_ueberfaellig(conn)
+    section_pflegeeintrag(conn)
+    section_neue_pflanze(conn)
+
 
 if __name__ == "__main__":
     main()
