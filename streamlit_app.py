@@ -51,6 +51,38 @@ def section_ueberfaellig(conn):
     st.dataframe(df[ueberfaellig] if nur_ueberfaellig else df, hide_index=True, width="stretch")
 
 
+def section_standort(conn):
+    st.header("Steht jede Pflanze am richtigen Ort?")
+
+    # Lichtbedarf der Art (über «ist eine») mit dem Lichtverhältnis des Raums (über «steht in») vergleichen.
+    # licht ist ein ENUM (wenig < mittel < viel), deshalb funktionieren < und <> direkt.
+    df = conn.query(
+        """
+        SELECT p.spitzname        AS pflanze,
+               a.name             AS art,
+               a.lichtbedarf,
+               r.name             AS raum,
+               r.lichtverhaeltnis,
+               CASE WHEN r.lichtverhaeltnis < a.lichtbedarf
+                    THEN 'zu dunkel' ELSE 'heller als nötig' END AS bewertung
+        FROM pflanze p
+        JOIN art  a ON a.art_id  = p.art_id
+        JOIN raum r ON r.raum_id = p.raum_id
+        WHERE r.lichtverhaeltnis <> a.lichtbedarf
+        ORDER BY r.lichtverhaeltnis < a.lichtbedarf DESC, p.spitzname;
+        """,
+        ttl=0,
+    )
+
+    if df.empty:
+        st.success("Alle Pflanzen stehen in einem Raum, dessen Licht zu ihrer Art passt.")
+        return
+
+    zu_dunkel = int((df["bewertung"] == "zu dunkel").sum())
+    st.metric("Pflanzen mit zu wenig Licht", zu_dunkel, help=f"{len(df)} Pflanzen mit abweichendem Licht")
+    st.dataframe(df, hide_index=True, width="stretch")
+
+
 def section_pflegeeintrag(conn):
     st.header("Pflegeeintrag erfassen")
 
@@ -71,7 +103,7 @@ def section_pflegeeintrag(conn):
     with st.form("pflegeeintrag_form", clear_on_submit=True):
         pflanze_id = st.selectbox("Pflanze", list(optionen.keys()), format_func=optionen.get)
         aktion = st.selectbox("Aktion", AKTIONEN)
-        datum = st.date_input("Datum", value=datetime.date.today())
+        datum = st.date_input("Datum", value=datetime.date.today(), max_value=datetime.date.today())
         notiz = st.text_area("Notiz (optional)")
 
         if st.form_submit_button("Eintrag speichern"):
@@ -85,6 +117,9 @@ def section_pflegeeintrag(conn):
                         {"datum": datum, "aktion": aktion, "notiz": notiz.strip() or None, "pflanze_id": pflanze_id},
                     )
                     s.commit()
+            except IntegrityError:
+                # UNIQUE (pflanze_id, datum, aktion) verletzt
+                st.error(f"Für {optionen[pflanze_id]} ist «{aktion}» am {datum:%d.%m.%Y} schon erfasst.")
             except Exception as e:
                 st.error(f"Fehler beim Speichern: {e}")
             else:
@@ -155,6 +190,7 @@ def main():
 
     show_flash_message()
     section_ueberfaellig(conn)
+    section_standort(conn)
     section_pflegeeintrag(conn)
     section_neue_pflanze(conn)
 

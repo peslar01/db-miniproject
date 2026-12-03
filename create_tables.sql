@@ -9,7 +9,16 @@ DROP TABLE IF EXISTS pflegeeintrag;
 DROP TABLE IF EXISTS pflanze;
 DROP TABLE IF EXISTS raum;
 DROP TABLE IF EXISTS art;
+DROP TYPE  IF EXISTS licht;
 DROP TABLE IF EXISTS students;  -- Beispieltabelle aus dem Template
+
+-- ==========================================
+-- CREATE Types
+-- ==========================================
+
+-- Lichtstufe für Art (Bedarf) und Raum (Verhältnis). Als ENUM nur einmal definiert
+-- statt zweimal als CHECK. Die Reihenfolge gilt auch beim Vergleich: wenig < mittel < viel.
+CREATE TYPE licht AS ENUM ('wenig', 'mittel', 'viel');
 
 -- ==========================================
 -- CREATE Tables (in order of dependency)
@@ -19,8 +28,7 @@ DROP TABLE IF EXISTS students;  -- Beispieltabelle aus dem Template
 CREATE TABLE art (
     art_id              SERIAL PRIMARY KEY,
     name                VARCHAR(100) NOT NULL UNIQUE,
-    lichtbedarf         VARCHAR(10)  NOT NULL
-                        CHECK (lichtbedarf IN ('wenig', 'mittel', 'viel')),
+    lichtbedarf         licht        NOT NULL,
     giessintervall_tage INTEGER      NOT NULL
                         CHECK (giessintervall_tage > 0)
 );
@@ -29,8 +37,7 @@ CREATE TABLE art (
 CREATE TABLE raum (
     raum_id          SERIAL PRIMARY KEY,
     name             VARCHAR(100) NOT NULL UNIQUE,
-    lichtverhaeltnis VARCHAR(10)  NOT NULL
-                     CHECK (lichtverhaeltnis IN ('wenig', 'mittel', 'viel'))
+    lichtverhaeltnis licht        NOT NULL
 );
 
 -- Konkrete Pflanze: Pflanze m – ist eine – 1 Art, Pflanze m – steht in – 1 Raum
@@ -49,5 +56,7 @@ CREATE TABLE pflegeeintrag (
     aktion     VARCHAR(20) NOT NULL
                CHECK (aktion IN ('giessen', 'düngen', 'umtopfen')),
     notiz      TEXT,
-    pflanze_id INTEGER NOT NULL REFERENCES pflanze(pflanze_id) ON DELETE CASCADE
+    pflanze_id INTEGER NOT NULL REFERENCES pflanze(pflanze_id) ON DELETE CASCADE,
+    -- Dieselbe Aktion für dieselbe Pflanze am selben Tag nur einmal (z. B. kein Doppelklick-Eintrag)
+    CONSTRAINT pflegeeintrag_einmalig UNIQUE (pflanze_id, datum, aktion)
 );
