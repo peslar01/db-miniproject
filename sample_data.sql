@@ -4,7 +4,7 @@
 -- Datumsangaben relativ zu CURRENT_DATE, damit die Ansicht
 -- "überfällige Pflanzen" bei jedem Start sinnvolle Resultate zeigt.
 
--- Arten (11)
+-- Arten 
 INSERT INTO art (name, lichtbedarf, giessintervall_tage) VALUES
 ('Monstera deliciosa',    'mittel', 7),
 ('Geigenfeige',           'viel',   7),
@@ -18,7 +18,7 @@ INSERT INTO art (name, lichtbedarf, giessintervall_tage) VALUES
 ('Säulenkaktus',          'viel',   28),
 ('Basilikum',             'viel',   2);
 
--- Räume (10)
+-- Räume 
 INSERT INTO raum (name, lichtverhaeltnis) VALUES
 ('Wohnzimmer',     'viel'),
 ('Schlafzimmer',   'mittel'),
@@ -31,7 +31,7 @@ INSERT INTO raum (name, lichtverhaeltnis) VALUES
 ('Esszimmer',      'viel'),
 ('Arbeitszimmer',  'mittel');
 
--- Pflanzen (12) – je mit Art (ist eine) und Raum (steht in)
+-- Pflanzen  – je mit Art (ist eine) und Raum (steht in)
 INSERT INTO pflanze (spitzname, kaufdatum, art_id, raum_id) VALUES
 ('Monty',     '2024-03-15', 1, 1),
 ('Fritz',     '2023-11-02', 2, 1),
@@ -46,7 +46,7 @@ INSERT INTO pflanze (spitzname, kaufdatum, art_id, raum_id) VALUES
 ('Basil',     '2026-05-03', 11, 3),
 ('Monty Jr.', '2026-02-20', 1, 8);
 
--- Pflegeeinträge (20) – je betrifft eine Pflanze
+-- Pflegeeinträge  – je betrifft eine Pflanze
 INSERT INTO pflegeeintrag (datum, aktion, notiz, pflanze_id) VALUES
 (CURRENT_DATE - 3,  'giessen',  NULL,                         1),
 (CURRENT_DATE - 40, 'umtopfen', 'Grösserer Topf, neue Erde',  1),
