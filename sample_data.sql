@@ -31,22 +31,52 @@ INSERT INTO raum (name, lichtverhaeltnis) VALUES
 ('Esszimmer',      'viel'),
 ('Arbeitszimmer',  'mittel');
 
--- Pflanzen  – je mit Art (ist eine) und Raum (steht in)
-INSERT INTO pflanze (spitzname, kaufdatum, art_id, raum_id) VALUES
-('Monty',     '2024-03-15', 1, 1),
-('Fritz',     '2023-11-02', 2, 1),
-('Sansi',     '2022-06-20', 3, 2),
-('Zami',      '2025-01-10', 4, 5),
-('Rankie',    '2024-08-05', 5, 10),
-('Cala',      '2025-04-12', 6, 4),
-('Aloisia',   '2023-02-28', 7, 3),
-('Lilly',     '2024-12-01', 8, 6),
-('Gummi',     '2022-09-14', 9, 9),
-('Stachel',   '2021-05-30', 10, 7),
-('Basil',     '2026-05-03', 11, 3),
-('Monty Jr.', '2026-02-20', 1, 8);
+-- Pflanzen (Entitätstyp, ohne FKs)
+INSERT INTO pflanze (spitzname, kaufdatum) VALUES
+('Monty',     '2024-03-15'),
+('Fritz',     '2023-11-02'),
+('Sansi',     '2022-06-20'),
+('Zami',      '2025-01-10'),
+('Rankie',    '2024-08-05'),
+('Cala',      '2025-04-12'),
+('Aloisia',   '2023-02-28'),
+('Lilly',     '2024-12-01'),
+('Gummi',     '2022-09-14'),
+('Stachel',   '2021-05-30'),
+('Basil',     '2026-05-03'),
+('Monty Jr.', '2026-02-20');
 
--- Pflegeeinträge  – je betrifft eine Pflanze
+-- Beziehungstyp ist_eine: Pflanze m – 1 Art (pflanze_id, art_id)
+INSERT INTO ist_eine (pflanze_id, art_id) VALUES
+(1, 1),
+(2, 2),
+(3, 3),
+(4, 4),
+(5, 5),
+(6, 6),
+(7, 7),
+(8, 8),
+(9, 9),
+(10, 10),
+(11, 11),
+(12, 1);
+
+-- Beziehungstyp steht_in: Pflanze m – 1 Raum (pflanze_id, raum_id)
+INSERT INTO steht_in (pflanze_id, raum_id) VALUES
+(1, 1),
+(2, 1),
+(3, 2),
+(4, 5),
+(5, 10),
+(6, 4),
+(7, 3),
+(8, 6),
+(9, 9),
+(10, 7),
+(11, 3),
+(12, 8);
+
+-- Pflegeeinträge (ID-abhängig von Pflanze, PK = pflanze_id + datum + aktion)
 INSERT INTO pflegeeintrag (datum, aktion, notiz, pflanze_id) VALUES
 (CURRENT_DATE - 3,  'giessen',  NULL,                         1),
 (CURRENT_DATE - 40, 'umtopfen', 'Grösserer Topf, neue Erde',  1),

@@ -33,8 +33,10 @@ def section_ueberfaellig(conn):
                MAX(e.datum)                     AS zuletzt_gegossen,
                CURRENT_DATE - MAX(e.datum)      AS tage_seit_giessen
         FROM pflanze p
-        JOIN art  a ON a.art_id  = p.art_id
-        JOIN raum r ON r.raum_id = p.raum_id
+        JOIN ist_eine ie ON ie.pflanze_id = p.pflanze_id
+        JOIN art      a  ON a.art_id      = ie.art_id
+        JOIN steht_in si ON si.pflanze_id = p.pflanze_id
+        JOIN raum     r  ON r.raum_id     = si.raum_id
         LEFT JOIN pflegeeintrag e
                ON e.pflanze_id = p.pflanze_id AND e.aktion = 'giessen'
         WHERE (CAST(:raum_id AS INTEGER) IS NULL OR r.raum_id = CAST(:raum_id AS INTEGER))
@@ -54,7 +56,7 @@ def section_ueberfaellig(conn):
 def section_standort(conn):
     st.header("Steht jede Pflanze am richtigen Ort?")
 
-    # Lichtbedarf der Art (über «ist eine») mit dem Lichtverhältnis des Raums (über «steht in») vergleichen.
+    # Lichtbedarf der Art (über Beziehungstabelle ist_eine) mit dem Lichtverhältnis des Raums (über steht_in) vergleichen.
     # licht ist ein ENUM (wenig < mittel < viel), deshalb funktionieren < und <> direkt.
     df = conn.query(
         """
@@ -66,8 +68,10 @@ def section_standort(conn):
                CASE WHEN r.lichtverhaeltnis < a.lichtbedarf
                     THEN 'zu dunkel' ELSE 'heller als nötig' END AS bewertung
         FROM pflanze p
-        JOIN art  a ON a.art_id  = p.art_id
-        JOIN raum r ON r.raum_id = p.raum_id
+        JOIN ist_eine ie ON ie.pflanze_id = p.pflanze_id
+        JOIN art      a  ON a.art_id      = ie.art_id
+        JOIN steht_in si ON si.pflanze_id = p.pflanze_id
+        JOIN raum     r  ON r.raum_id     = si.raum_id
         WHERE r.lichtverhaeltnis <> a.lichtbedarf
         ORDER BY r.lichtverhaeltnis < a.lichtbedarf DESC, p.spitzname;
         """,
@@ -89,7 +93,9 @@ def section_pflegeeintrag(conn):
     pflanzen = conn.query(
         """
         SELECT p.pflanze_id, p.spitzname, a.name AS art
-        FROM pflanze p JOIN art a ON a.art_id = p.art_id
+        FROM pflanze p
+        JOIN ist_eine ie ON ie.pflanze_id = p.pflanze_id
+        JOIN art      a  ON a.art_id      = ie.art_id
         ORDER BY p.spitzname;
         """,
         ttl=0,
@@ -118,7 +124,7 @@ def section_pflegeeintrag(conn):
                     )
                     s.commit()
             except IntegrityError:
-                # UNIQUE (pflanze_id, datum, aktion) verletzt
+                # Primärschlüssel (pflanze_id, datum, aktion) verletzt
                 st.error(f"Für {optionen[pflanze_id]} ist «{aktion}» am {datum:%d.%m.%Y} schon erfasst.")
             except Exception as e:
                 st.error(f"Fehler beim Speichern: {e}")
@@ -131,7 +137,7 @@ def section_pflegeeintrag(conn):
             """
             SELECT e.datum, p.spitzname AS pflanze, e.aktion, e.notiz
             FROM pflegeeintrag e JOIN pflanze p ON p.pflanze_id = e.pflanze_id
-            ORDER BY e.datum DESC, e.eintrag_id DESC
+            ORDER BY e.datum DESC, p.spitzname, e.aktion
             LIMIT 10;
             """,
             ttl=0,
@@ -163,13 +169,24 @@ def section_neue_pflanze(conn):
                 st.error("Bitte einen Spitznamen eingeben.")
                 return
             try:
+                # Pflanze + ihre Beziehungen zu Art und Raum in einer Transaktion:
+                # schlägt ein INSERT fehl, wird nichts gespeichert.
                 with conn.session as s:
-                    s.execute(
+                    pflanze_id = s.execute(
                         text("""
-                            INSERT INTO pflanze (spitzname, kaufdatum, art_id, raum_id)
-                            VALUES (:spitzname, :kaufdatum, :art_id, :raum_id)
+                            INSERT INTO pflanze (spitzname, kaufdatum)
+                            VALUES (:spitzname, :kaufdatum)
+                            RETURNING pflanze_id
                         """),
-                        {"spitzname": spitzname, "kaufdatum": kaufdatum, "art_id": art_id, "raum_id": raum_id},
+                        {"spitzname": spitzname, "kaufdatum": kaufdatum},
+                    ).scalar_one()
+                    s.execute(
+                        text("INSERT INTO ist_eine (pflanze_id, art_id) VALUES (:pflanze_id, :art_id)"),
+                        {"pflanze_id": pflanze_id, "art_id": art_id},
+                    )
+                    s.execute(
+                        text("INSERT INTO steht_in (pflanze_id, raum_id) VALUES (:pflanze_id, :raum_id)"),
+                        {"pflanze_id": pflanze_id, "raum_id": raum_id},
                     )
                     s.commit()
             except IntegrityError:
