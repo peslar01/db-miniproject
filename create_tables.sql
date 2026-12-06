@@ -1,17 +1,6 @@
 -- ==========================================
 -- SQL DDL Statements – Zimmerpflanzen-Pflege
--- Version smake: kanonische Abbildung nach Kurskonvention
 -- ==========================================
--- Was gegenüber der Teamversion anders ist:
---  1. Jeder Beziehungstyp (Rhombus) wird eine eigene Tabelle: ist_eine, steht_in
---     (Lektion 6 Kap. 6 und Lektion 7 Kap. 3.1: "Jedes Kästchen ergibt ein Relationenformat").
---     Die FKs art_id und raum_id stehen deshalb nicht mehr in pflanze.
---  2. Pflegeeintrag ist ID-abhängig von Pflanze (ID-Pfeil, Lektion 5 Kap. 11.1.2):
---     Ein Eintrag ohne Pflanze ist unbestimmt. Der PK besteht aus dem geerbten FK pflanze_id
---     plus den identifizierenden Attributen datum und aktion. Damit entfallen eintrag_id,
---     der UNIQUE-Constraint und der Beziehungstyp betrifft.
---  3. Alle Constraints sind benannt (Lektion 7 Folie 29, Stil wie Lab 6: PK_..., FK_..., UK_..., CK_...).
-
 -- ==========================================
 -- RESET (Drop tables in reverse order of dependency)
 -- ==========================================
@@ -32,7 +21,7 @@ DROP TABLE IF EXISTS students;  -- Beispieltabelle aus dem Template
 CREATE TYPE licht AS ENUM ('wenig', 'mittel', 'viel');
 
 -- ==========================================
--- CREATE Tables (gleiche Reihenfolge wie beim Erstellen des ER-Diagramms)
+-- CREATE Tables
 -- ==========================================
 
 -- Entitätstyp Art (unabhängig)
